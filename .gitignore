@@ -1,0 +1,20 @@
+# environment / secrets
+.env
+venv/
+.venv/
+
+# python
+__pycache__/
+*.pyc
+
+# logs
+logs/
+*.log
+
+# generated or large data (recreate with loader -> chunker -> embedder -> vector_store)
+data/
+
+# editor / OS
+.DS_Store
+.vscode/
+.idea/

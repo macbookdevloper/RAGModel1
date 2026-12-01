@@ -1,0 +1,6 @@
+pymupdf4llm
+requests
+python-dotenv
+qdrant-client
+fastapi
+uvicorn
