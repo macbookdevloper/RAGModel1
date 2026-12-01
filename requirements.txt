@@ -1,5 +1,5 @@
 pymupdf4llm
-requests
+httpx
 python-dotenv
 qdrant-client
 fastapi

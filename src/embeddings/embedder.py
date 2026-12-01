@@ -1,13 +1,17 @@
-from __future__ import annotations
-
-import argparse
+import asyncio
 import json
 import os
-import time
+import sys
 from pathlib import Path
 
-import requests
+import httpx
 from dotenv import load_dotenv
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from vectordb.vector_store import DEFAULT_COLLECTION, VectorStore
+
 
 load_dotenv()
 
@@ -17,81 +21,55 @@ DEFAULT_CHUNKS_PATH = (
 
 
 class Embedder:
-    def __init__(
-        self,
-        base_url: str | None = None,
-        model: str | None = None,
-        batch_size: int = 16,
-        timeout: int = 120,
-    ) -> None:
-        self.base_url = (base_url or os.environ["VLLM_EMBEDDINGS_URL"]).rstrip("/")
+    def __init__(self, batch_size=16, timeout=120):
+        self.base_url = os.environ["VLLM_EMBEDDINGS_URL"].rstrip("/")
         self.batch_size = batch_size
         self.timeout = timeout
-        self.model = model or self._default_model()
 
-    def _default_model(self) -> str:
-        resp = requests.get(f"{self.base_url}/models", timeout=self.timeout)
-        resp.raise_for_status()
-        return resp.json()["data"][0]["id"]
+    async def get_model(self, client):
+        response = await client.get(f"{self.base_url}/models")
+        response.raise_for_status()
+        return response.json()["data"][0]["id"]
 
-    def _post_with_retry(self, batch: list[str], retries: int = 5) -> requests.Response:
-        for attempt in range(1, retries + 1):
-            try:
-                resp = requests.post(
-                    f"{self.base_url}/embeddings",
-                    json={"model": self.model, "input": batch},
-                    timeout=self.timeout,
-                )
-                if resp.status_code < 500:
-                    resp.raise_for_status()
-                    return resp
-                error: Exception = requests.HTTPError(f"{resp.status_code} from server")
-            except (requests.ConnectionError, requests.Timeout) as exc:
-                error = exc
-            if attempt == retries:
-                raise error
-            wait = 2**attempt
-            print(f"  server error ({error}); retry {attempt}/{retries - 1} in {wait}s", flush=True)
-            time.sleep(wait)
-        raise RuntimeError("unreachable")
+    async def embed_batch(self, client, model, texts):
+        response = await client.post(
+            f"{self.base_url}/embeddings",
+            json={"model": model, "input": texts},
+        )
+        response.raise_for_status()
+        data = sorted(response.json()["data"], key=lambda item: item["index"])
+        return [item["embedding"] for item in data]
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        vectors: list[list[float]] = []
-        for i in range(0, len(texts), self.batch_size):
-            batch = texts[i : i + self.batch_size]
-            resp = self._post_with_retry(batch)
-            data = sorted(resp.json()["data"], key=lambda d: d["index"])
-            vectors.extend(d["embedding"] for d in data)
-            print(f"  embedded {min(i + self.batch_size, len(texts))}/{len(texts)}", flush=True)
-        return vectors
+    async def embed(self, texts):
+        batches = [texts[i : i + self.batch_size] for i in range(0, len(texts), self.batch_size)]
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            model = await self.get_model(client)
+            results = await asyncio.gather(*[self.embed_batch(client, model, b) for b in batches])
+        return [vector for batch in results for vector in batch]
 
-    def embed_query(self, text: str) -> list[float]:
-        return self.embed([text])[0]
+    async def embed_query(self, text):
+        vectors = await self.embed([text])
+        return vectors[0]
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Embed chunks via vLLM /v1/embeddings.")
-    parser.add_argument("chunks_path", nargs="?", default=DEFAULT_CHUNKS_PATH)
-    parser.add_argument("--batch-size", type=int, default=16)
-    parser.add_argument("-o", "--output-dir", default="data/embeddings")
-    args = parser.parse_args()
+async def embed_and_store(chunks_path, collection, batch_size):
+    chunks = json.loads(Path(chunks_path).expanduser().resolve().read_text(encoding="utf-8"))
 
-    src = Path(args.chunks_path).expanduser().resolve()
-    chunks = json.loads(src.read_text(encoding="utf-8"))
 
-    embedder = Embedder(batch_size=args.batch_size)
-    print(f"Embedding {len(chunks)} chunks with {embedder.model} ...", flush=True)
-    start = time.time()
-    vectors = embedder.embed([c["text"] for c in chunks])
-    for chunk, vec in zip(chunks, vectors):
-        chunk["embedding"] = vec
+    embedder = Embedder(batch_size=batch_size)
+    vectors = await embedder.embed([chunk["text"] for chunk in chunks])
+    print(f"Embedded {len(vectors)} chunks, dim={len(vectors[0])}")
 
-    out_dir = Path(args.output_dir).expanduser().resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_file = out_dir / src.name.replace(".chunks.json", ".embeddings.json")
-    out_file.write_text(json.dumps(chunks, ensure_ascii=False), encoding="utf-8")
-    print(f"Done in {time.time() - start:.0f}s, dim={len(vectors[0])}")
-    print(f"  saved: {out_file}")
+    chunks = [{**chunk, "embedding": vector} for chunk, vector in zip(chunks, vectors)]
+
+    store = VectorStore(collection)
+    store.ensure_collection(len(vectors[0]))
+    count = store.upsert_chunks(chunks)
+    print(f"Stored {count} chunks in collection '{collection}'")
+
+
+def main():
+    asyncio.run(embed_and_store(DEFAULT_CHUNKS_PATH, DEFAULT_COLLECTION, 16))
 
 
 if __name__ == "__main__":
