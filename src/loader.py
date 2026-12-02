@@ -3,7 +3,11 @@ import json
 from pathlib import Path
 import pymupdf4llm
 
-PDF_PATH = "/Users/akmalali/Documents/Artificial Intelligence, Machine Learning, and Deep Learning.pdf"
+# Add every PDF you want to process in this list.
+PDF_PATHS = [
+    "data/Artificial Intelligence, Machine Learning, and Deep Learning.pdf",
+    "data/mdcg_2021-24.pdf",
+]
 OUTPUT_DIR = "data/extracted"
 
 
@@ -16,7 +20,6 @@ def extract_pdf(pdf_path, output_dir):
         return
 
     chunks = pymupdf4llm.to_markdown(str(pdf), page_chunks=True)
-    print("chunks",chunks)
     pages = []
     for chunk in chunks:
         pages.append({
@@ -35,11 +38,9 @@ def extract_pdf(pdf_path, output_dir):
     json_file = out / f"{pdf.stem}.pages.json"
     json_file.write_text(json.dumps(pages, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print("Done!")
-    print("Markdown  :", md_file)
-    print("Pages JSON:", json_file)
-
 
 if __name__ == "__main__":
-    path = sys.argv[1] if len(sys.argv) > 1 else PDF_PATH
-    extract_pdf(path, OUTPUT_DIR)
+    
+    paths = sys.argv[1:] if len(sys.argv) > 1 else PDF_PATHS
+    for path in paths:
+        extract_pdf(path, OUTPUT_DIR)

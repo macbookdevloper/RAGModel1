@@ -1,0 +1,55 @@
+import os
+import uuid
+from functools import lru_cache
+
+from dotenv import load_dotenv
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, PointStruct, VectorParams
+
+load_dotenv()
+
+DEFAULT_COLLECTION = "ai_ml_ali_book"
+
+
+@lru_cache(maxsize=1)
+def get_client():
+    return QdrantClient(url=os.environ["QDRANT_URL"])
+
+
+def ensure_collection(vector_size, collection=DEFAULT_COLLECTION):
+    client = get_client()
+    if client.collection_exists(collection):
+        return
+
+    client.create_collection(
+        collection_name=collection,
+        vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
+    )
+
+
+def make_point(chunk):
+    meta = chunk["metadata"]
+    # Some chunk files have their own "id" (e.g. "mdcg-sec-01"), others only a chunk_index.
+    chunk_id = chunk.get("id") or meta["chunk_index"]
+    point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{meta['source']}#{chunk_id}"))
+    return PointStruct(
+        id=point_id,
+        vector=chunk["embedding"],
+        payload={"text": chunk["text"], **meta},
+    )
+
+
+def upsert_chunks(chunks, collection=DEFAULT_COLLECTION, batch_size=64):
+    points = [make_point(chunk) for chunk in chunks]
+    get_client().upload_points(collection, points, batch_size=batch_size)
+    return len(points)
+
+
+def search(query_vector, limit=5, collection=DEFAULT_COLLECTION):
+    result = get_client().query_points(
+        collection_name=collection,
+        query=query_vector,
+        limit=limit,
+        with_payload=True,
+    )
+    return result.points

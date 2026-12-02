@@ -1,6 +1,7 @@
 pymupdf4llm
-httpx
+openai
 python-dotenv
 qdrant-client
 fastapi
 uvicorn
+pdfplumber

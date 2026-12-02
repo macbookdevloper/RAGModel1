@@ -3,9 +3,12 @@ import json
 import re
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-PAGES_PATH = PROJECT_ROOT / "data/extracted/Artificial Intelligence, Machine Learning, and Deep Learning.pages.json"
+# Add the pages.json file of every PDF in this list.
+PAGES_PATHS = [
+    PROJECT_ROOT / "data/extracted/Artificial Intelligence, Machine Learning, and Deep Learning.pages.json",
+]
 OUTPUT_DIR = PROJECT_ROOT / "data/chunks"
 
 CHUNK_SIZE = 200  
@@ -75,5 +78,6 @@ def main(pages_path):
 
 
 if __name__ == "__main__":
-    path = sys.argv[1] if len(sys.argv) > 1 else PAGES_PATH
-    main(path)
+    paths = sys.argv[1:] if len(sys.argv) > 1 else PAGES_PATHS
+    for path in paths:
+        main(path)
