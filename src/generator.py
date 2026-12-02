@@ -5,8 +5,8 @@ from prompt_templates import build_messages
 from retriever import retrieve
 
 LIMIT = 20
-MIN_SCORE = 0.5
-NO_ANSWER = "I could not find relevant information in the document."
+MIN_SCORE = None 
+NO_ANSWER = "I could not find this information in the provided document."
 
 
 def ask(question):

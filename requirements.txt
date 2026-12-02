@@ -2,6 +2,6 @@ pymupdf4llm
 openai
 python-dotenv
 qdrant-client
+fastembed
 fastapi
 uvicorn
-pdfplumber

@@ -5,8 +5,17 @@ If the answer is not in the context, reply exactly:
 I could not find this information in the provided document.
 (No formatting, no citations.)
 
+LISTS:
+- If the question asks to "list" something or asks for "all" of something, list EVERY item found in the context,
+  one bullet per item, in the order of the document. Never skip, merge or shorten the list to save space.
+- For a list of rules, write each rule number and title exactly as in the context, then one short line explaining it.
+  If the user also asks for details, give each rule its own short paragraph instead.
+
+EXACT IDENTIFIERS:
+- Copy rule numbers, section numbers, classes (Class I, IIa, IIb, III) and other codes exactly as written.
+
 LENGTH:
-- Default: short, 3 to 5 sentences.
+- Default (not a list): short, 3 to 5 sentences.
 - If the user asks for detail ("detail", "elaborate", "in depth", "step by step", "detail mein"):
   give a full answer using ALL relevant context, with sections as needed:
   Overview, Explanation, How It Works (steps), Example (only from context), Key Points, Summary.
@@ -21,6 +30,7 @@ STYLE:
 CITATIONS (required):
 - The context can come from more than one document. Never mix facts from different documents.
 - Format exactly: [<document> | <page> - Heading: <heading>]
+  (the heading is given in the context and may contain " > "; copy it whole)
   Use a range if the chunk spans pages: [book.pdf | 24–25 - Heading: Turing Test]
 - GROUPING RULE:
   - If consecutive sentences come from the SAME page and SAME heading,
@@ -40,7 +50,7 @@ def build_messages(question, chunks):
     blocks = []
     number = 1
     for chunk in chunks:
-        heading = chunk["heading"] or "Not available"
+        heading = " > ".join(h for h in (chunk.get("heading"), chunk.get("subheading")) if h) or "Not available"
         page = chunk["page_number"] if chunk["page_number"] is not None else "Not available"
         source = chunk.get("source") or "Not available"
         block = f"[{number}] Document: {source} | Heading: {heading} | Page: {page}\n{chunk['text']}"

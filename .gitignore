@@ -12,7 +12,8 @@ logs/
 *.log
 
 # generated or large data (recreate with loader -> chunker -> embedder -> vector_store)
-data/
+data/*
+!data/*.pdf
 
 # editor / OS
 .DS_Store
