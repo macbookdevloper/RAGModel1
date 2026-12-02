@@ -9,7 +9,11 @@ from vector_store import DEFAULT_COLLECTION, ensure_collection, upsert_chunks
 CHUNKS_PATHS = [
     "data/chunks/Artificial Intelligence, Machine Learning, and Deep Learning.chunks.json",
     "data/chunks/mdcg_2021-24.chunks.json",
+    "data/chunks/md_mdcg_2019_14_mdr_codes.chunks.json",
+    "data/chunks/md_mdcg_2020_guidance_classification_ivd-md_en.chunks.json",
+    "data/chunks/md_mdcg_2021-14-guidance-ivdr-codes_en_0.chunks.json",
 ]
+
 BATCH_SIZE = 16
 TIMEOUT = 120
 

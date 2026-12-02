@@ -3,11 +3,14 @@ import json
 from pathlib import Path
 import pymupdf4llm
 
-# Add every PDF you want to process in this list.
 PDF_PATHS = [
     "data/Artificial Intelligence, Machine Learning, and Deep Learning.pdf",
     "data/mdcg_2021-24.pdf",
+    "data/md_mdcg_2019_14_mdr_codes.pdf",
+    "data/md_mdcg_2020_guidance_classification_ivd-md_en.pdf",
+    "data/md_mdcg_2021-14-guidance-ivdr-codes_en_0.pdf",
 ]
+
 OUTPUT_DIR = "data/extracted"
 
 

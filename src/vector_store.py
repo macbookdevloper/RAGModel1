@@ -45,10 +45,11 @@ def upsert_chunks(chunks, collection=DEFAULT_COLLECTION, batch_size=64):
     return len(points)
 
 
-def search(query_vector, limit=5, collection=DEFAULT_COLLECTION):
+def search(query_vector, limit=5, collection=DEFAULT_COLLECTION, query_filter=None):
     result = get_client().query_points(
         collection_name=collection,
         query=query_vector,
+        query_filter=query_filter,
         limit=limit,
         with_payload=True,
     )
