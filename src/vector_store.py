@@ -24,21 +24,18 @@ def ensure_collection(vector_size, collection=DEFAULT_COLLECTION):
         sparse = client.get_collection(collection).config.params.sparse_vectors or {}
         if SPARSE in sparse:
             return
-        # Old dense-only collection: hybrid search needs named dense + sparse vectors.
         print(f"Recreating collection '{collection}' for hybrid search (old one had no sparse vectors)")
         client.delete_collection(collection)
 
     client.create_collection(
         collection_name=collection,
         vectors_config={DENSE: VectorParams(size=vector_size, distance=Distance.COSINE)},
-        # IDF modifier is required for BM25 sparse vectors.
         sparse_vectors_config={SPARSE: SparseVectorParams(modifier=Modifier.IDF)},
     )
 
 
 def make_point(chunk):
     meta = chunk["metadata"]
-    # Some chunk files have their own "id" (e.g. "mdcg-sec-01"), others only a chunk_index.
     chunk_id = chunk.get("id") or meta["chunk_index"]
     point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{meta['source']}#{chunk_id}"))
     return PointStruct(
@@ -76,7 +73,7 @@ def hybrid_search(dense_vector, sparse_vector, limit=20,
             models.Prefetch(query=sparse_vector, using=SPARSE,
                             limit=limit * 2, filter=query_filter),
         ],
-        query=models.FusionQuery(fusion=models.Fusion.RRF),  # dono lists merge
+        query=models.FusionQuery(fusion=models.Fusion.RRF),
         limit=limit,
         with_payload=True,
     ).points

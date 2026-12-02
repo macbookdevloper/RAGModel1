@@ -5,8 +5,8 @@ from prompt_templates import build_messages
 from retriever import retrieve
 
 LIMIT = 20
-MIN_SCORE = None  # hybrid (RRF) scores are ~0.01–0.03, so a cosine-style 0.5 cutoff would drop everything
-NO_ANSWER = "I could not find relevant information in the document."
+MIN_SCORE = None 
+NO_ANSWER = "I could not find this information in the provided document."
 
 
 def ask(question):
