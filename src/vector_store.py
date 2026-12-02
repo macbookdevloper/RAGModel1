@@ -3,12 +3,14 @@ import uuid
 from functools import lru_cache
 
 from dotenv import load_dotenv
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client import QdrantClient, models
+from qdrant_client.models import Distance, Modifier, PointStruct, SparseVectorParams, VectorParams
 
 load_dotenv()
 
 DEFAULT_COLLECTION = "ai_ml_ali_book"
+DENSE = "dense"
+SPARSE = "sparse"
 
 
 @lru_cache(maxsize=1)
@@ -19,11 +21,18 @@ def get_client():
 def ensure_collection(vector_size, collection=DEFAULT_COLLECTION):
     client = get_client()
     if client.collection_exists(collection):
-        return
+        sparse = client.get_collection(collection).config.params.sparse_vectors or {}
+        if SPARSE in sparse:
+            return
+        # Old dense-only collection: hybrid search needs named dense + sparse vectors.
+        print(f"Recreating collection '{collection}' for hybrid search (old one had no sparse vectors)")
+        client.delete_collection(collection)
 
     client.create_collection(
         collection_name=collection,
-        vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
+        vectors_config={DENSE: VectorParams(size=vector_size, distance=Distance.COSINE)},
+        # IDF modifier is required for BM25 sparse vectors.
+        sparse_vectors_config={SPARSE: SparseVectorParams(modifier=Modifier.IDF)},
     )
 
 
@@ -34,7 +43,7 @@ def make_point(chunk):
     point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{meta['source']}#{chunk_id}"))
     return PointStruct(
         id=point_id,
-        vector=chunk["embedding"],
+        vector={DENSE: chunk["embedding"], SPARSE: chunk["sparse_embedding"]},
         payload={"text": chunk["text"], **meta},
     )
 
@@ -49,8 +58,25 @@ def search(query_vector, limit=5, collection=DEFAULT_COLLECTION, query_filter=No
     result = get_client().query_points(
         collection_name=collection,
         query=query_vector,
+        using=DENSE,
         query_filter=query_filter,
         limit=limit,
         with_payload=True,
     )
     return result.points
+
+
+def hybrid_search(dense_vector, sparse_vector, limit=20,
+                  collection=DEFAULT_COLLECTION, query_filter=None):
+    return get_client().query_points(
+        collection_name=collection,
+        prefetch=[
+            models.Prefetch(query=dense_vector, using=DENSE,
+                            limit=limit * 2, filter=query_filter),
+            models.Prefetch(query=sparse_vector, using=SPARSE,
+                            limit=limit * 2, filter=query_filter),
+        ],
+        query=models.FusionQuery(fusion=models.Fusion.RRF),  # dono lists merge
+        limit=limit,
+        with_payload=True,
+    ).points
