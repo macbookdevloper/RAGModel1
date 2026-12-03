@@ -30,6 +30,10 @@ def get_embeddings_client(timeout=120):
     return _get_client("VLLM_EMBEDDINGS_URL", timeout)
 
 
+def get_embed_service_client(timeout=300):
+    return _get_client("COLBERT_URL", timeout)
+
+
 async def get_model(client):
     url = str(client.base_url)
     if url not in _model_ids:
