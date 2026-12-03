@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 
 import config
@@ -97,19 +98,47 @@ async def find_similar_questions(question_vector, user_id):
     return await asyncio.to_thread(load_similar_questions, question_vector, user_id)
 
 
-def clean_rewrite(text):
-    text = text.strip().splitlines()[0] if text.strip() else ""
-    text = re.sub(r"^(standalone question|rewritten( question)?|question)\s*:\s*", "", text, flags=re.IGNORECASE)
-    return text.strip().strip('"“”\'').strip()
+def rag_route(question):
+    return {"question": question, "route": "rag", "domains": []}
+
+
+def extract_json(text):
+    text = text.strip()
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL)
+    if fenced:
+        text = fenced.group(1).strip()
+    start, end = text.find("{"), text.rfind("}")
+    return json.loads(text[start : end + 1] if start != -1 and end > start else text)
+
+
+def parse_route(text, message):
+    try:
+        data = extract_json(text)
+    except (ValueError, TypeError):
+        return rag_route(message)
+    if not isinstance(data, dict):
+        return rag_route(message)
+
+    question = data.get("question")
+    question = question.strip() if isinstance(question, str) and question.strip() else message
+    route = data.get("route")
+    domains = data.get("domains")
+    if route not in config.ROUTES or not isinstance(domains, list):
+        return rag_route(question)
+    if route == "rag":
+        return rag_route(question)
+
+    known = [d for d in config.DOMAINS if d in domains]
+    if not known or len(known) != len(set(domains)):
+        return rag_route(question)
+    return {"question": question, "route": "agent", "domains": known}
 
 
 async def rewrite_question(summary, recent, similar, message):
-    if not summary and not recent and not similar:
-        return message
     try:
-        rewritten = clean_rewrite(await chat(build_rewrite_messages(summary, recent, similar, message),
-                                             temperature=config.REWRITE_TEMPERATURE))
+        reply = await chat(build_rewrite_messages(summary, recent, similar, message),
+                           temperature=config.REWRITE_TEMPERATURE)
     except Exception as error:
         print(f"Rewrite failed, using the original message: {error}", flush=True)
-        return message
-    return rewritten or message
+        return rag_route(message)
+    return parse_route(reply, message)

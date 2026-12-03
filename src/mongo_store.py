@@ -92,7 +92,8 @@ def save_summary(conversation_id, user_id, summary, summarized_upto_message_id):
     )
 
 
-def add_message(conversation_id, user_id, role, content, sources=None, rewritten_question=None):
+def add_message(conversation_id, user_id, role, content, sources=None, rewritten_question=None,
+                route=None, domains=None):
     now = datetime.now(timezone.utc)
     db = get_db()
     message = {
@@ -106,6 +107,9 @@ def add_message(conversation_id, user_id, role, content, sources=None, rewritten
         message["sources"] = sources
     if rewritten_question is not None:
         message["rewritten_question"] = rewritten_question
+    if route is not None:
+        message["route"] = route
+        message["domains"] = domains or []
     result = db.messages.insert_one(message)
     db.conversations.update_one({"_id": ObjectId(conversation_id)}, {"$set": {"updated_at": now}})
     return result.inserted_id

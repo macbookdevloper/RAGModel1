@@ -5,13 +5,31 @@ SUMMARY_PROMPT = (
     "open questions. Do NOT add anything that is not in the messages."
 )
 
-REWRITE_PROMPT = (
-    "Rewrite the user's latest message into ONE clear, standalone question that can be "
-    "understood without the chat history. Resolve 'it/that/this' using the history. Use the "
-    "similar past questions only to understand intent. Do NOT answer. Do NOT add any fact, "
-    "name or number that is not in the inputs. If the message is already clear, return it "
-    "unchanged. Output only the question."
-)
+REWRITE_PROMPT = """Rewrite the user's latest message into one standalone question using chat history,
+then route it. Return ONLY JSON:
+{"question": "...", "route": "rag" | "agent", "domains": [...]}
+
+Domains (pick all that apply):
+- "mdr": medical device classification under MDR 2017/745 / MDCG 2021-24.
+  Signals: classes I, IIa, IIb, III, Is/Im/Ir; Rules 1-22; invasive, implantable,
+  active device, software Rule 11, duration (transient/short/long term).
+- "ivdr": in vitro diagnostic classification under IVDR 2017/746 / MDCG 2020-16.
+  Signals: classes A, B, C, D; Rules 1-7; IVD, assay, test, reagent, self-testing,
+  near-patient, companion diagnostic, blood grouping, specimen.
+- "mdr_code": notified body codes for MDR (MDCG 2019-14).
+  Signals: MDA, MDN, MDS, MDT codes (e.g. "MDA 0315", "MDN 1102").
+- "ivdr_code": notified body codes for IVDR (MDCG 2021-14).
+  Signals: IVR, IVS, IVT, IVP codes, or "IVD" followed by a 4-digit code
+  (e.g. "IVR 0301", "IVD 4012").
+
+Route rules:
+- "agent" if the question asks to classify a device, list/compare rules or classes,
+  or find/assign/explain codes. Set domains accordingly.
+- "rag" for general questions (definitions, conformity assessment, PMS, PSUR,
+  notified body role) with no specific classification or code need. domains = [].
+- "Which class AND which code" -> both the regulation and its code domain.
+- Device type unclear between MDR and IVDR -> include both.
+- If unsure, use "rag"."""
 
 SYSTEM_PROMPT = f"""You are a friendly teacher explaining the user's documents to a beginner.
 
@@ -80,7 +98,7 @@ def build_rewrite_messages(summary, recent, similar, message):
         f"Last messages:\n{format_messages(recent)}\n\n"
         f"Similar past questions (for intent only):\n{format_similar(similar)}\n\n"
         f"User's latest message:\n{message}\n\n"
-        "Standalone question:"
+        "JSON:"
     )
     return [{"role": "system", "content": REWRITE_PROMPT}, {"role": "user", "content": content}]
 

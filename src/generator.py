@@ -29,6 +29,8 @@ def new_context(user_id, conversation_id, message):
         "recent": [],
         "similar": [],
         "rewritten": "",
+        "route": "rag",
+        "domains": [],
         "chunks": [],
     }
 
@@ -51,7 +53,9 @@ async def prepare(user_id, conversation_id, message):
     context["question_vector"], _, _ = await embed_question(message)
     context["similar"] = await find_similar_questions(context["question_vector"], user_id)
 
-    context["rewritten"] = await rewrite_question(context["summary"], context["recent"], context["similar"], message)
+    routed = await rewrite_question(context["summary"], context["recent"], context["similar"], message)
+    context["rewritten"], context["route"], context["domains"] = routed["question"], routed["route"], routed["domains"]
+    print(f"[router] question={routed['question']!r} route={routed['route']} domains={routed['domains']}", flush=True)
 
     context["chunks"] = await retrieve_chunks(context["rewritten"])
 
@@ -88,7 +92,8 @@ def make_title(message, max_chars=50):
 
 def save_turn_sync(context, answer, sources):
     user_id, conversation_id, message = context["user_id"], context["conversation_id"], context["message"]
-    question_id = add_message(conversation_id, user_id, "user", message, rewritten_question=context["rewritten"])
+    question_id = add_message(conversation_id, user_id, "user", message, rewritten_question=context["rewritten"],
+                              route=context["route"], domains=context["domains"])
     answer_id = add_message(conversation_id, user_id, "assistant", answer, sources=sources)
     set_title_if_empty(conversation_id, user_id, make_title(message))
 

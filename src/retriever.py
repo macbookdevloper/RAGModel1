@@ -57,9 +57,10 @@ def retrieve(question, limit=20, min_score=None, collection=DEFAULT_COLLECTION):
     return chunks
 
 
-async def retrieve_async(question, limit=20, collection=DEFAULT_COLLECTION):
+async def retrieve_async(question, limit=20, collection=DEFAULT_COLLECTION, query_filter=None):
     dense_vector, sparse_vector, colbert_vector = await embed_question(question)
-    hits = await asyncio.to_thread(hybrid_search, dense_vector, sparse_vector, colbert_vector, limit, collection)
+    hits = await asyncio.to_thread(hybrid_search, dense_vector, sparse_vector, colbert_vector, limit,
+                                   collection, query_filter)
     query_tokens = max(len(colbert_vector), 1)
     chunks = []
     for hit in hits:

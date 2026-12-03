@@ -32,3 +32,17 @@ REWRITE_TEMPERATURE = 0
 ANSWER_TEMPERATURE = env_float("ANSWER_TEMPERATURE", 0.1)
 
 DEBUG = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
+
+ROUTES = ("rag", "agent")
+DOMAINS = ("mdr", "ivdr", "mdr_code", "ivdr_code")
+DOMAIN_BY_SOURCE = {
+    "mdcg_2021-24.pdf": "mdr",
+    "md_mdcg_2020_guidance_classification_ivd-md_en.pdf": "ivdr",
+    "md_mdcg_2019_14_mdr_codes.pdf": "mdr_code",
+    "md_mdcg_2021-14-guidance-ivdr-codes_en_0.pdf": "ivdr_code",
+}
+CODE_TYPES = {
+    "mdr_code": ("MDA", "MDN", "MDS", "MDT"),
+    "ivdr_code": ("IVR", "IVS", "IVT", "IVP", "IVD"),
+}
+TOOL_TOP_K = 5
