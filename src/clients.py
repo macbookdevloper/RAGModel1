@@ -9,8 +9,6 @@ load_dotenv()
 
 API_KEY = "EMPTY"
 
-# One client per event loop: an AsyncOpenAI client cannot be reused after its loop is closed
-# (each asyncio.run() makes a new loop), so clients are cached per loop, not globally.
 _clients_by_loop = weakref.WeakKeyDictionary()
 _model_ids = {}
 
