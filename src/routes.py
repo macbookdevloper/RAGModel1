@@ -16,6 +16,10 @@ class AskRequest(BaseModel):
     question: str
 
 
+def check_request(request):
+    if not request.question.strip():
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+        
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -23,8 +27,7 @@ def health():
 
 @app.post("/ask")
 def ask(request: AskRequest):
-    if not request.question.strip():
-        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+    check_request(request)
 
     try:
         return answer_question(request.question)
@@ -33,7 +36,6 @@ def ask(request: AskRequest):
 
 @app.post("/ask/stream")
 async def ask_streaming(request: AskRequest):
-    if not request.question.strip():
-        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+    check_request(request)
 
     return StreamingResponse(ask_stream(request.question), media_type="text/plain")

@@ -4,32 +4,56 @@ from functools import lru_cache
 
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
-from qdrant_client.models import Distance, Modifier, PointStruct, SparseVectorParams, VectorParams
+from qdrant_client.models import (
+    Distance,
+    HnswConfigDiff,
+    Modifier,
+    MultiVectorComparator,
+    MultiVectorConfig,
+    PointStruct,
+    SparseVectorParams,
+    VectorParams,
+)
 
 load_dotenv()
 
 DEFAULT_COLLECTION = "ai_ml_ali_book"
 DENSE = "dense"
 SPARSE = "sparse"
-
+COLBERT = "colbert"
+COLBERT_DISTANCE = Distance.DOT
 
 @lru_cache(maxsize=1)
 def get_client():
     return QdrantClient(url=os.environ["QDRANT_URL"])
 
 
-def ensure_collection(vector_size, collection=DEFAULT_COLLECTION):
+def ensure_collection(vector_size, colbert_size, collection=DEFAULT_COLLECTION):
     client = get_client()
     if client.collection_exists(collection):
-        sparse = client.get_collection(collection).config.params.sparse_vectors or {}
-        if SPARSE in sparse:
+        params = client.get_collection(collection).config.params
+        vectors = params.vectors if isinstance(params.vectors, dict) else {}
+        if (
+            SPARSE in (params.sparse_vectors or {})
+            and DENSE in vectors and vectors[DENSE].size == vector_size
+            and COLBERT in vectors and vectors[COLBERT].size == colbert_size
+            and vectors[COLBERT].distance == COLBERT_DISTANCE
+        ):
             return
-        print(f"Recreating collection '{collection}' for hybrid search (old one had no sparse vectors)")
+        print(f"Recreating collection '{collection}' (vector types, sizes or distance changed)")
         client.delete_collection(collection)
 
     client.create_collection(
         collection_name=collection,
-        vectors_config={DENSE: VectorParams(size=vector_size, distance=Distance.COSINE)},
+        vectors_config={
+            DENSE: VectorParams(size=vector_size, distance=COLBERT_DISTANCE),
+            COLBERT: VectorParams(
+                size=colbert_size,
+                distance=COLBERT_DISTANCE,
+                multivector_config=MultiVectorConfig(comparator=MultiVectorComparator.MAX_SIM),
+                hnsw_config=HnswConfigDiff(m=16,ef_construct=200,full_scan_threshold=1000),
+            ),
+        },
         sparse_vectors_config={SPARSE: SparseVectorParams(modifier=Modifier.IDF)},
     )
 
@@ -40,12 +64,16 @@ def make_point(chunk):
     point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{meta['source']}#{chunk_id}"))
     return PointStruct(
         id=point_id,
-        vector={DENSE: chunk["embedding"], SPARSE: chunk["sparse_embedding"]},
+        vector={
+            DENSE: chunk["embedding"],
+            SPARSE: chunk["sparse_embedding"],
+            COLBERT: chunk["colbert_embedding"],
+        },
         payload={"text": chunk["text"], **meta},
     )
 
 
-def upsert_chunks(chunks, collection=DEFAULT_COLLECTION, batch_size=64):
+def upsert_chunks(chunks, collection=DEFAULT_COLLECTION, batch_size=16):
     points = [make_point(chunk) for chunk in chunks]
     get_client().upload_points(collection, points, batch_size=batch_size)
     return len(points)
@@ -63,7 +91,7 @@ def search(query_vector, limit=5, collection=DEFAULT_COLLECTION, query_filter=No
     return result.points
 
 
-def hybrid_search(dense_vector, sparse_vector, limit=20,
+def hybrid_search(dense_vector, sparse_vector, colbert_vector, limit=20,
                   collection=DEFAULT_COLLECTION, query_filter=None):
     return get_client().query_points(
         collection_name=collection,
@@ -73,7 +101,9 @@ def hybrid_search(dense_vector, sparse_vector, limit=20,
             models.Prefetch(query=sparse_vector, using=SPARSE,
                             limit=limit * 2, filter=query_filter),
         ],
-        query=models.FusionQuery(fusion=models.Fusion.RRF),
+        query=colbert_vector,
+        using=COLBERT,
         limit=limit,
         with_payload=True,
     ).points
+

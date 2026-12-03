@@ -9,8 +9,6 @@ load_dotenv()
 
 API_KEY = "EMPTY"
 
-# One client per event loop: an AsyncOpenAI client cannot be reused after its loop is closed
-# (each asyncio.run() makes a new loop), so clients are cached per loop, not globally.
 _clients_by_loop = weakref.WeakKeyDictionary()
 _model_ids = {}
 
@@ -30,6 +28,10 @@ def get_llm_client(timeout=300):
 
 def get_embeddings_client(timeout=120):
     return _get_client("VLLM_EMBEDDINGS_URL", timeout)
+
+
+def get_embed_service_client(timeout=300):
+    return _get_client("COLBERT_URL", timeout)
 
 
 async def get_model(client):

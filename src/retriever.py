@@ -1,7 +1,7 @@
 import argparse
 import asyncio
 
-from embedder import embed_query, embed_sparse_query
+from embedder import embed_question
 from vector_store import DEFAULT_COLLECTION, hybrid_search
 
 
@@ -25,17 +25,37 @@ def to_chunk(point, score=None):
     }
 
 
+PREVIEW_CHARS = 200
+
+
+def print_chunks(question, chunks):
+    print(f"\n===== Retrieved {len(chunks)} chunks for: {question!r}", flush=True)
+    if not chunks:
+        print("No results.", flush=True)
+    for i, chunk in enumerate(chunks, 1):
+        score = "-" if chunk["score"] is None else f"{chunk['score']:.4f}"
+        preview = " ".join(chunk["text"].split())[:PREVIEW_CHARS]
+        print(
+            f"[{i}] score={score}  {chunk['source']}  page={chunk['page_number']}\n"
+            f"    heading={chunk['heading']!r}  subheading={chunk['subheading']!r}\n"
+            f"    {preview}...",
+            flush=True,
+        )
+    print("=====\n", flush=True)
+
+
 def retrieve(question, limit=20, min_score=None, collection=DEFAULT_COLLECTION):
-    dense_vector = asyncio.run(embed_query(question))
-    sparse_vector = embed_sparse_query(question)
+    dense_vector, sparse_vector, colbert_vector = asyncio.run(embed_question(question))
 
-    hits = hybrid_search(dense_vector, sparse_vector, limit, collection)
+    hits = hybrid_search(dense_vector, sparse_vector, colbert_vector, limit, collection)
 
-    return [
+    chunks = [
         to_chunk(hit, hit.score)
         for hit in hits
         if min_score is None or hit.score >= min_score
     ]
+    print_chunks(question, chunks)
+    return chunks
 
 
 def main():
@@ -45,17 +65,7 @@ def main():
     parser.add_argument("--min-score", type=float, default=None)
     args = parser.parse_args()
 
-    chunks = retrieve(args.question, args.limit, args.min_score)
-
-    if not chunks:
-        print("No results.")
-    for chunk in chunks:
-        score = "-" if chunk["score"] is None else f"{chunk['score']:.4f}"
-        print(
-            f"\nscore={score}  page={chunk['page_number']}  "
-            f"heading={chunk['heading']!r}  subheading={chunk['subheading']!r}"
-        )
-        print(chunk["text"][:300] + "...")
+    retrieve(args.question, args.limit, args.min_score)  # prints the chunks
 
 
 if __name__ == "__main__":
