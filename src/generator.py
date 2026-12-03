@@ -47,18 +47,14 @@ async def prepare(user_id, conversation_id, message):
     context = new_context(user_id, conversation_id, message)
 
     context["summary"], context["recent"] = await load_history(context["conversation_id"], user_id)
-    debug("STEP 1 summary", context["summary"])
-    debug("STEP 1 last messages", [f"{m['role']}: {m['content']}" for m in context["recent"]])
 
     context["question_vector"], _, _ = await embed_question(message)
     context["similar"] = await find_similar_questions(context["question_vector"], user_id)
-    debug("STEP 2 similar questions", [{"question": s["question"], "score": s["score"]} for s in context["similar"]])
 
     context["rewritten"] = await rewrite_question(context["summary"], context["recent"], context["similar"], message)
-    debug("STEP 3 rewritten question", context["rewritten"])
 
     context["chunks"] = await retrieve_chunks(context["rewritten"])
-    debug("STEP 4 kept chunks", [{"source": c["source"], "page": c["page_number"]} for c in context["chunks"]])
+
     return context
 
 
