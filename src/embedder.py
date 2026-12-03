@@ -1,23 +1,12 @@
 import asyncio
-import json
-from pathlib import Path
+import sys
 
 import httpx
 from qdrant_client.models import SparseVector
 
 from clients import get_embed_service_client
-from outline_chunks import build_outline_chunks
-from vector_store import DEFAULT_COLLECTION, ensure_collection, upsert_chunks
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-CHUNKS_PATHS = [
-    PROJECT_ROOT / "data/chunks/Artificial Intelligence, Machine Learning, and Deep Learning.chunks.json",
-    PROJECT_ROOT / "data/chunks/mdcg_2021-24.chunks.json",
-    PROJECT_ROOT / "data/chunks/md_mdcg_2019_14_mdr_codes.chunks.json",
-    PROJECT_ROOT / "data/chunks/md_mdcg_2020_guidance_classification_ivd-md_en.chunks.json",
-    PROJECT_ROOT / "data/chunks/md_mdcg_2021-14-guidance-ivdr-codes_en_0.chunks.json",
-]
+from mongo_store import list_books, load_chunks
+from vector_store import DEFAULT_COLLECTION, delete_source, ensure_collection, upsert_chunks
 
 BATCH_SIZE = 8
 MAX_PARALLEL_BATCHES = 4
@@ -54,9 +43,18 @@ async def embed_question(question):
     return data["dense"], to_sparse(data["sparse"]), data["late"]
 
 
-async def embed_and_store(chunks_path, collection, batch_size):
-    chunks = json.loads(Path(chunks_path).expanduser().resolve().read_text(encoding="utf-8"))
-    chunks += build_outline_chunks(chunks)
+async def embed_and_store(book, collection, batch_size):
+    book_id = str(book["_id"])
+    chunks = [
+        {"id": str(doc["_id"]), "text": doc["text"], "metadata": dict(doc["metadata"])}
+        for doc in load_chunks(book["_id"])
+    ]
+    if not chunks:
+        print("No chunks in MongoDB for", book["name"])
+        return
+
+    for chunk in chunks:
+        chunk["metadata"]["book_id"] = book_id
 
     texts = [chunk["text"] for chunk in chunks]
     vectors, sparse_vectors, colbert_vectors = await embed_docs(texts, batch_size)
@@ -69,14 +67,19 @@ async def embed_and_store(chunks_path, collection, batch_size):
     ]
 
     ensure_collection(len(vectors[0]), colbert_dim, collection)
+    delete_source(book["name"], collection)
     count = upsert_chunks(chunks, collection)
     print(f"Stored {count} chunks in collection '{collection}'")
 
 
 def main():
-    for chunks_path in CHUNKS_PATHS:
-        print("Embedding:", chunks_path)
-        asyncio.run(embed_and_store(chunks_path, DEFAULT_COLLECTION, BATCH_SIZE))
-        
+    books = list_books(sys.argv[1:] or None)
+    if not books:
+        print("No books in MongoDB. Run: python src/ingest.py")
+    for book in books:
+        print("Embedding:", book["name"])
+        asyncio.run(embed_and_store(book, DEFAULT_COLLECTION, BATCH_SIZE))
+
+
 if __name__ == "__main__":
     main()

@@ -79,6 +79,14 @@ def upsert_chunks(chunks, collection=DEFAULT_COLLECTION, batch_size=16):
     return len(points)
 
 
+def delete_source(source, collection=DEFAULT_COLLECTION):
+    get_client().delete(
+        collection,
+        points_selector=models.FilterSelector(filter=models.Filter(
+            must=[models.FieldCondition(key="source", match=models.MatchValue(value=source))]
+        )),
+    )
+
 def search(query_vector, limit=5, collection=DEFAULT_COLLECTION, query_filter=None):
     result = get_client().query_points(
         collection_name=collection,

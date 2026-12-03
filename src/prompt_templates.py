@@ -46,7 +46,7 @@ CITATIONS (required):
 """
 
 
-def build_messages(question, chunks):
+def build_messages(question, chunks, history=None):
     blocks = []
     number = 1
     for chunk in chunks:
@@ -58,7 +58,11 @@ def build_messages(question, chunks):
         number += 1
     context = "\n\n".join(blocks)
 
-    return [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}\n\nAnswer:"},
-    ]
+    system = SYSTEM_PROMPT
+    if history and history["summary"]:
+        system += f"\nSummary of the earlier conversation:\n{history['summary']}\n"
+    messages = [{"role": "system", "content": system}]
+    if history:
+        messages += history["messages"]
+    messages.append({"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}\n\nAnswer:"})
+    return messages
