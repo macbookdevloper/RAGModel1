@@ -24,7 +24,6 @@ def to_chunk(point, score=None):
         "subheading": payload.get("subheading"),
     }
 
-
 PREVIEW_CHARS = 200
 
 
@@ -58,6 +57,18 @@ def retrieve(question, limit=20, min_score=None, collection=DEFAULT_COLLECTION):
     return chunks
 
 
+async def retrieve_async(question, limit=20, collection=DEFAULT_COLLECTION):
+    dense_vector, sparse_vector, colbert_vector = await embed_question(question)
+    hits = await asyncio.to_thread(hybrid_search, dense_vector, sparse_vector, colbert_vector, limit, collection)
+    query_tokens = max(len(colbert_vector), 1)
+    chunks = []
+    for hit in hits:
+        chunk = to_chunk(hit, hit.score / query_tokens)
+        chunk["raw_score"] = hit.score
+        chunks.append(chunk)
+    return chunks
+
+
 def main():
     parser = argparse.ArgumentParser(description="Hybrid search over stored chunks.")
     parser.add_argument("question")
@@ -65,8 +76,7 @@ def main():
     parser.add_argument("--min-score", type=float, default=None)
     args = parser.parse_args()
 
-    retrieve(args.question, args.limit, args.min_score)  # prints the chunks
-
+    retrieve(args.question, args.limit, args.min_score)
 
 if __name__ == "__main__":
     main()

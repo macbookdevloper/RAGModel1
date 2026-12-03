@@ -80,6 +80,5 @@ def main():
         print("Embedding:", book["name"])
         asyncio.run(embed_and_store(book, DEFAULT_COLLECTION, BATCH_SIZE))
 
-
 if __name__ == "__main__":
     main()

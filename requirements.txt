@@ -6,3 +6,7 @@ fastapi
 uvicorn
 httpx
 pymongo
+
+# tests
+pytest
+pytest-asyncio

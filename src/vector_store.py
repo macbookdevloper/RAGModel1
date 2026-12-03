@@ -115,3 +115,48 @@ def hybrid_search(dense_vector, sparse_vector, colbert_vector, limit=20,
         with_payload=True,
     ).points
 
+
+def _match(key, value):
+    return models.FieldCondition(key=key, match=models.MatchValue(value=value))
+
+
+def ensure_questions_collection(vector_size, collection):
+    client = get_client()
+    if client.collection_exists(collection):
+        return
+    client.create_collection(
+        collection_name=collection,
+        vectors_config={DENSE: VectorParams(size=vector_size, distance=Distance.COSINE)},
+    )
+    for field in ("user_id", "conversation_id"):
+        client.create_payload_index(collection, field, models.PayloadSchemaType.KEYWORD)
+
+
+def save_question(collection, vector, question, user_id, conversation_id, message_id):
+    ensure_questions_collection(len(vector), collection)
+    point = PointStruct(
+        id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"question#{message_id}")),
+        vector={DENSE: vector},
+        payload={"question": question, "user_id": user_id,
+                 "conversation_id": conversation_id, "message_id": message_id},
+    )
+    get_client().upsert(collection, [point])
+
+
+def search_questions(collection, vector, user_id, limit, min_score):
+    client = get_client()
+    if not client.collection_exists(collection):
+        return []
+    return client.query_points(
+        collection_name=collection, query=vector, using=DENSE,
+        query_filter=models.Filter(must=[_match("user_id", user_id)]),
+        limit=limit, score_threshold=min_score, with_payload=True,
+    ).points
+
+
+def delete_conversation_questions(collection, user_id, conversation_id):
+    client = get_client()
+    if client.collection_exists(collection):
+        client.delete(collection, points_selector=models.FilterSelector(filter=models.Filter(
+            must=[_match("user_id", user_id), _match("conversation_id", conversation_id)]
+        )))

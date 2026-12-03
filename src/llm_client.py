@@ -15,18 +15,21 @@ async def chat(messages, temperature=0, max_tokens=None):
     return response.choices[0].message.content.strip()
 
 
-async def chat_stream(messages):
+async def chat_stream(messages, temperature=0):
     client = get_llm_client()
     model = await get_model(client)
 
     stream = await client.chat.completions.create(
         model=model,
         messages=messages,
-        temperature=0,
+        temperature=temperature,
         stream=True,
         extra_body={"chat_template_kwargs": {"enable_thinking": False}},
     )
 
-    async for piece in stream:
-        if piece.choices and piece.choices[0].delta.content:
-            yield piece.choices[0].delta.content
+    try:
+        async for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
+    finally:
+        await stream.close()

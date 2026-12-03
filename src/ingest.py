@@ -27,6 +27,5 @@ def main():
     for path in paths:
         ingest_book(path)
 
-
 if __name__ == "__main__":
     main()

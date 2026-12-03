@@ -1,94 +1,115 @@
+import asyncio
+import re
+
+import config
 from llm_client import chat
-from mongo_store import get_conversation, save_summary
-
-RECENT_MESSAGES = 10
-
-SUMMARY_PROMPT = """You maintain a running summary of a conversation between a user and an assistant
-that answers questions from documents. Update the existing summary with the new messages.
-Keep the topics, documents, rules, codes and facts that were discussed, and what the user is interested in.
-When the assistant gave a list, record exactly which items it covered (e.g. "listed MDR Rules 1-8 only"),
-and note any question the assistant could not answer.
-Write at most 200 words. Output only the summary."""
-
-REWRITE_PROMPT = """You rewrite a user's follow-up question into ONE standalone question for a document search engine.
-The search engine cannot see the conversation, so the rewritten question must make sense on its own.
-
-Steps:
-1. Read the conversation summary and recent messages.
-2. Find every word in the latest question that depends on the conversation, and replace it with what it refers to:
-   - pronouns and pointers: "it", "this", "that", "they", "these", "that rule", "the same", "above"
-   - positions: "the first one", "the 2nd", "the last point", "number 3"
-   - remainders and comparisons: "missing", "remaining", "the rest", "others", "more", "next", "also", "too"
-   - short follow-ups: "why?", "example?", "in detail", "explain more", "and IVDR?", "what about class III?"
-3. Add the topic, document, regulation, rule numbers or codes from the conversation that the question is about.
-4. For "missing", "remaining", "the rest", "more" or "next" after a list, name what was already covered,
-   and ask for the items NOT covered.
-
-Rules:
-- Keep the user's language and all exact names, numbers and codes.
-- Keep the user's intent (list, explain, compare, define, detail). Do not answer the question.
-- Only return the question unchanged if it has a new topic and no word that depends on the conversation.
-- Output only the rewritten question: no quotes, no labels, no explanation.
-
-Examples:
-Conversation: assistant listed MDR classification Rules 1 to 8.
-Question: list all missing MDR rules
-Rewritten: List the MDR classification rules other than Rules 1 to 8 (Rule 9 onwards).
-
-Conversation: user asked about Rule 11 for software.
-Question: give an example
-Rewritten: Give an example of software classified under MDR Rule 11.
-
-Conversation: assistant explained the Turing Test.
-Question: who proposed it and why?
-Rewritten: Who proposed the Turing Test and why?
-
-Conversation: user asked about MDR classification rules.
-Question: what is a Turing test
-Rewritten: what is a Turing test"""
+from mongo_store import get_answer_to, get_conversation, get_messages, save_summary
+from prompt_templates import build_rewrite_messages, build_summary_messages
+from vector_store import search_questions
 
 
-def format_messages(messages):
-    return "\n".join(f"{m['role']}: {m['content']}" for m in messages)
+def count_tokens(text):
+    return -(-len(text) // config.CHARS_PER_TOKEN)
 
 
-async def summarize(old_summary, messages):
-    content = f"Existing summary:\n{old_summary or '(empty)'}\n\nNew messages:\n{format_messages(messages)}"
-    return await chat([
-        {"role": "system", "content": SUMMARY_PROMPT},
-        {"role": "user", "content": content},
-    ])
+def truncate_to_tokens(text, max_tokens):
+    max_chars = max_tokens * config.CHARS_PER_TOKEN
+    if len(text) <= max_chars:
+        return text
+    cut = text[:max_chars]
+    if " " in cut:
+        cut = cut[: cut.rindex(" ")]
+    return cut.rstrip() + "…"
 
 
-async def build_history(conversation_id, messages):
-    older, recent = messages[:-RECENT_MESSAGES], messages[-RECENT_MESSAGES:]
-    conversation = get_conversation(str(conversation_id)) or {}
-    summary = conversation.get("summary", "")
-    summarized_count = conversation.get("summarized_count", 0)
-
-    if len(older) > summarized_count:
-        summary = await summarize(summary, older[summarized_count:])
-        save_summary(conversation_id, summary, len(older))
-
-    return {
-        "summary": summary,
-        "messages": [{"role": m["role"], "content": m["content"]} for m in recent],
-    }
+def to_dict(message, max_tokens=None):
+    content = message["content"]
+    return {"role": message["role"], "content": truncate_to_tokens(content, max_tokens) if max_tokens else content}
 
 
-async def rewrite_question(question, history):
-    if not history or (not history["summary"] and not history["messages"]):
-        return question
-
-    content = (
-        f"Conversation summary:\n{history['summary'] or '(none)'}\n\n"
-        f"Recent messages:\n{format_messages(history['messages']) or '(none)'}\n\n"
-        f"Latest question: {question}"
+def fits_as_is(messages):
+    return (
+        len(messages) <= config.RECENT_MESSAGES
+        and all(count_tokens(m["content"]) <= config.MAX_MESSAGE_TOKENS for m in messages)
     )
-    rewritten = await chat([
-        {"role": "system", "content": REWRITE_PROMPT},
-        {"role": "user", "content": content},
-    ])
-    rewritten = rewritten.strip().strip('"') or question
-    print(f"Rewritten question: {question!r} -> {rewritten!r}", flush=True)
-    return rewritten
+
+
+def messages_after(messages, message_id):
+    ids = [m["_id"] for m in messages]
+    return messages[ids.index(message_id) + 1 :] if message_id in ids else messages
+
+
+async def summarize(previous_summary, new_messages):
+    messages = build_summary_messages(
+        previous_summary, [to_dict(m, config.MAX_MESSAGE_TOKENS) for m in new_messages]
+    )
+    summary = await chat(messages, temperature=config.SUMMARY_TEMPERATURE,
+                         max_tokens=config.SUMMARY_MAX_TOKENS + 50)
+    return truncate_to_tokens(summary.strip(), config.SUMMARY_MAX_TOKENS)
+
+
+async def update_summary(conversation, older):
+    upto = conversation.get("summarized_upto_message_id")
+    known = upto in {m["_id"] for m in older}
+
+    previous_summary = conversation.get("summary", "") if known else ""
+    new_older = messages_after(older, upto) if known else older
+    if not new_older:
+        return previous_summary
+
+    summary = await summarize(previous_summary, new_older)
+    if not summary:
+        return previous_summary
+    await asyncio.to_thread(save_summary, str(conversation["_id"]), conversation["user_id"],
+                            summary, new_older[-1]["_id"])
+    return summary
+
+
+async def load_history(conversation_id, user_id):
+    messages = await asyncio.to_thread(get_messages, conversation_id, user_id)
+    if fits_as_is(messages):
+        return "", [to_dict(m) for m in messages]
+
+    older = messages[: -config.RECENT_MESSAGES]
+    recent = [to_dict(m, config.MAX_MESSAGE_TOKENS) for m in messages[-config.RECENT_MESSAGES :]]
+    if not older:
+        return "", recent
+
+    conversation = await asyncio.to_thread(get_conversation, conversation_id, user_id)
+    return await update_summary(conversation, older), recent
+
+
+def load_similar_questions(question_vector, user_id):
+    hits = search_questions(config.QUESTIONS_COLLECTION, question_vector, user_id,
+                            config.SIMILAR_QUESTIONS_LIMIT, config.SIMILAR_QUESTION_MIN_SCORE)
+    similar = []
+    for hit in hits:
+        answer = get_answer_to(hit.payload["message_id"], user_id)
+        similar.append({
+            "question": hit.payload["question"],
+            "answer": answer["content"] if answer else "",
+            "score": round(hit.score, 4),
+        })
+    return similar
+
+
+async def find_similar_questions(question_vector, user_id):
+    return await asyncio.to_thread(load_similar_questions, question_vector, user_id)
+
+
+def clean_rewrite(text):
+    text = text.strip().splitlines()[0] if text.strip() else ""
+    text = re.sub(r"^(standalone question|rewritten( question)?|question)\s*:\s*", "", text, flags=re.IGNORECASE)
+    return text.strip().strip('"“”\'').strip()
+
+
+async def rewrite_question(summary, recent, similar, message):
+    if not summary and not recent and not similar:
+        return message
+    try:
+        rewritten = clean_rewrite(await chat(build_rewrite_messages(summary, recent, similar, message),
+                                             temperature=config.REWRITE_TEMPERATURE))
+    except Exception as error:
+        print(f"Rewrite failed, using the original message: {error}", flush=True)
+        return message
+    return rewritten or message

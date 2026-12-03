@@ -15,7 +15,7 @@ def get_db():
     db.books.create_index("name", unique=True)
     db.chunks.create_index([("book_id", 1), ("chunk_index", 1)])
     db.conversations.create_index([("user_id", 1), ("created_at", -1)])
-    db.messages.create_index([("conversation_id", 1), ("created_at", 1)])
+    db.messages.create_index([("conversation_id", 1), ("user_id", 1), ("created_at", 1)])
     return db
 
 
@@ -54,7 +54,9 @@ def load_chunks(book_id):
 
 def create_conversation(user_id):
     now = datetime.now(timezone.utc)
-    result = get_db().conversations.insert_one({"user_id": user_id, "created_at": now, "updated_at": now})
+    result = get_db().conversations.insert_one(
+        {"user_id": user_id, "title": "", "created_at": now, "updated_at": now}
+    )
     return result.inserted_id
 
 
@@ -72,7 +74,7 @@ def get_latest_conversation(user_id):
 
 
 def get_or_create_conversation(user_id, conversation_id=None):
-    # 1. By conversation_id  2. else the user's most recent conversation  3. else a new one.
+
     conversation = get_conversation(conversation_id, user_id) if conversation_id else None
     if not conversation:
         conversation = get_latest_conversation(user_id)
@@ -83,30 +85,59 @@ def list_conversations(user_id):
     return list(get_db().conversations.find({"user_id": user_id}).sort("created_at", -1))
 
 
-def save_summary(conversation_id, summary, summarized_count):
+def save_summary(conversation_id, user_id, summary, summarized_upto_message_id):
     get_db().conversations.update_one(
-        {"_id": conversation_id},
-        {"$set": {"summary": summary, "summarized_count": summarized_count}},
+        {"_id": ObjectId(conversation_id), "user_id": user_id},
+        {"$set": {"summary": summary, "summarized_upto_message_id": summarized_upto_message_id}},
     )
 
 
-def add_message(conversation_id, role, content, sources=None):
+def add_message(conversation_id, user_id, role, content, sources=None, rewritten_question=None):
     now = datetime.now(timezone.utc)
     db = get_db()
-    message = {"conversation_id": conversation_id, "role": role, "content": content, "created_at": now}
+    message = {
+        "conversation_id": ObjectId(conversation_id),
+        "user_id": user_id,
+        "role": role,
+        "content": content,
+        "created_at": now,
+    }
     if sources is not None:
         message["sources"] = sources
+    if rewritten_question is not None:
+        message["rewritten_question"] = rewritten_question
     result = db.messages.insert_one(message)
-    db.conversations.update_one({"_id": conversation_id}, {"$set": {"updated_at": now}})
+    db.conversations.update_one({"_id": ObjectId(conversation_id)}, {"$set": {"updated_at": now}})
     return result.inserted_id
 
 
-def save_rewritten_question(message_id, rewritten_question):
-    get_db().messages.update_one({"_id": message_id}, {"$set": {"rewritten_question": rewritten_question}})
+def set_title_if_empty(conversation_id, user_id, title):
+    get_db().conversations.update_one(
+        {"_id": ObjectId(conversation_id), "user_id": user_id, "title": {"$in": [None, ""]}},
+        {"$set": {"title": title}},
+    )
 
 
-def get_messages(conversation_id):
-    return list(get_db().messages.find({"conversation_id": ObjectId(conversation_id)}).sort("created_at", 1))
+def get_messages(conversation_id, user_id):
+    query = {"conversation_id": ObjectId(conversation_id), "user_id": user_id}
+    return list(get_db().messages.find(query).sort([("created_at", 1), ("_id", 1)]))
+
+
+def get_answer_to(question_message_id, user_id):
+    db = get_db()
+    question = db.messages.find_one({"_id": ObjectId(question_message_id), "user_id": user_id})
+    if not question:
+        return None
+    return db.messages.find_one(
+        {
+            "conversation_id": question["conversation_id"],
+            "user_id": user_id,
+            "role": "assistant",
+            "created_at": {"$gte": question["created_at"]},
+            "_id": {"$ne": question["_id"]},
+        },
+        sort=[("created_at", 1), ("_id", 1)],
+    )
 
 
 def delete_conversation(conversation_id, user_id):
@@ -114,6 +145,6 @@ def delete_conversation(conversation_id, user_id):
     if not conversation:
         return False
     db = get_db()
-    db.messages.delete_many({"conversation_id": conversation["_id"]})
+    db.messages.delete_many({"conversation_id": conversation["_id"], "user_id": user_id})
     db.conversations.delete_one({"_id": conversation["_id"]})
     return True
