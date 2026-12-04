@@ -50,7 +50,6 @@ async def embed_and_store(book, collection, batch_size):
         for doc in load_chunks(book["_id"])
     ]
     if not chunks:
-        print("No chunks in MongoDB for", book["name"])
         return
 
     for chunk in chunks:
@@ -59,7 +58,6 @@ async def embed_and_store(book, collection, batch_size):
     texts = [chunk["text"] for chunk in chunks]
     vectors, sparse_vectors, colbert_vectors = await embed_docs(texts, batch_size)
     colbert_dim = len(colbert_vectors[0][0])
-    print(f"Embedded {len(vectors)} chunks, dim={len(vectors[0])} (+ sparse, + ColBERT dim={colbert_dim})")
 
     chunks = [
         {**chunk, "embedding": vector, "sparse_embedding": sparse, "colbert_embedding": colbert}
@@ -69,7 +67,6 @@ async def embed_and_store(book, collection, batch_size):
     ensure_collection(len(vectors[0]), colbert_dim, collection)
     delete_source(book["name"], collection)
     count = upsert_chunks(chunks, collection)
-    print(f"Stored {count} chunks in collection '{collection}'")
 
 
 def main():

@@ -30,13 +30,3 @@ def convert_summarized_count(db):
 
 def add_empty_titles(db):
     return db.conversations.update_many({"title": {"$exists": False}}, {"$set": {"title": ""}}).modified_count
-
-
-def main():
-    db = get_db()
-    print("messages given a user_id:", add_user_id_to_messages(db))
-    print("summaries converted to summarized_upto_message_id:", convert_summarized_count(db))
-    print("conversations given an empty title:", add_empty_titles(db))
-
-if __name__ == "__main__":
-    main()

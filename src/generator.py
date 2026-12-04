@@ -3,6 +3,7 @@ import json
 import re
 
 import config
+from chunk_printer import print_chunks
 from embedder import embed_question
 from llm_client import chat_stream
 from memory import find_similar_questions, load_history, rewrite_question
@@ -10,13 +11,8 @@ from mongo_store import add_message, get_or_create_conversation, set_title_if_em
 from prompt_templates import NOT_FOUND_MESSAGE, build_answer_messages
 from retriever import retrieve_async
 from vector_store import save_question
-
+from agent import agent_chunks as call_agent_chunks
 NO_ANSWER = NOT_FOUND_MESSAGE
-
-
-def debug(step, value):
-    if config.DEBUG:
-        print(f"[chat_flow] {step}: {json.dumps(value, ensure_ascii=False, default=str, indent=2)}", flush=True)
 
 
 def new_context(user_id, conversation_id, message):
@@ -37,11 +33,6 @@ def new_context(user_id, conversation_id, message):
 
 async def retrieve_chunks(question):
     candidates = await retrieve_async(question, config.RETRIEVAL_CANDIDATES)
-    debug("STEP 4 chunk scores", [
-        {"source": c["source"], "page": c["page_number"], "score": round(c["score"], 4),
-         "raw_score": round(c["raw_score"], 4)}
-        for c in candidates[: config.CHUNK_LIMIT * 2]
-    ])
     return [c for c in candidates if c["score"] >= config.CHUNK_MIN_SCORE][: config.CHUNK_LIMIT]
 
 
@@ -55,12 +46,25 @@ async def prepare(user_id, conversation_id, message):
 
     routed = await rewrite_question(context["summary"], context["recent"], context["similar"], message)
     context["rewritten"], context["route"], context["domains"] = routed["question"], routed["route"], routed["domains"]
-    print(f"[router] question={routed['question']!r} route={routed['route']} domains={routed['domains']}", flush=True)
+
+    print(f"\nUser question  : {message}", flush=True)
+    print(f"Rewritten      : {context['rewritten']}", flush=True)
+    print(f"Route          : {context['route']}", flush=True)
+    print(f"Domains        : {context['domains']}", flush=True)
 
     context["chunks"] = await retrieve_chunks(context["rewritten"])
-
+    if context["route"] == "agent":
+        context["chunks"] = await agent_chunks(context["rewritten"], context["domains"])
+    if not context["chunks"]:
+        context["chunks"] = await retrieve_chunks(context["rewritten"])
+    print_chunks(context["chunks"])
     return context
 
+async def agent_chunks(question, domains):
+    try:
+        return await call_agent_chunks(question, domains)
+    except Exception as error:
+        return []
 
 async def stream_answer(context):
     if not context["chunks"]:
@@ -104,7 +108,6 @@ def save_turn_sync(context, answer, sources):
 
 async def save_turn(context, answer, sources):
     question_id, answer_id = await asyncio.to_thread(save_turn_sync, context, answer, sources)
-    debug("STEP 6 saved", {"question_id": question_id, "answer_id": answer_id})
     return answer_id
 
 
@@ -133,12 +136,3 @@ async def ask_async(user_id, conversation_id, message):
 async def main_async(question, user_id="cli-user"):
     conversation_id = await asyncio.to_thread(get_or_create_conversation, user_id)
     return await ask_async(user_id, conversation_id, question)
-
-
-def main():
-    question = input("Question: ")
-    result = asyncio.run(main_async(question))
-    print(f"\n{result['answer']}")
-
-if __name__ == "__main__":
-    main()

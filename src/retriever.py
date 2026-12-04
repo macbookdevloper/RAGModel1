@@ -27,21 +27,6 @@ def to_chunk(point, score=None):
 PREVIEW_CHARS = 200
 
 
-def print_chunks(question, chunks):
-    print(f"\n===== Retrieved {len(chunks)} chunks for: {question!r}", flush=True)
-    if not chunks:
-        print("No results.", flush=True)
-    for i, chunk in enumerate(chunks, 1):
-        score = "-" if chunk["score"] is None else f"{chunk['score']:.4f}"
-        preview = " ".join(chunk["text"].split())[:PREVIEW_CHARS]
-        print(
-            f"[{i}] score={score}  {chunk['source']}  page={chunk['page_number']}\n"
-            f"    heading={chunk['heading']!r}  subheading={chunk['subheading']!r}\n"
-            f"    {preview}...",
-            flush=True,
-        )
-    print("=====\n", flush=True)
-
 
 def retrieve(question, limit=20, min_score=None, collection=DEFAULT_COLLECTION):
     dense_vector, sparse_vector, colbert_vector = asyncio.run(embed_question(question))
@@ -53,7 +38,6 @@ def retrieve(question, limit=20, min_score=None, collection=DEFAULT_COLLECTION):
         for hit in hits
         if min_score is None or hit.score >= min_score
     ]
-    print_chunks(question, chunks)
     return chunks
 
 

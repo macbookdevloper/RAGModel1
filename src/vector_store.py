@@ -40,7 +40,6 @@ def ensure_collection(vector_size, colbert_size, collection=DEFAULT_COLLECTION):
             and vectors[COLBERT].distance == COLBERT_DISTANCE
         ):
             return
-        print(f"Recreating collection '{collection}' (vector types, sizes or distance changed)")
         client.delete_collection(collection)
 
     client.create_collection(

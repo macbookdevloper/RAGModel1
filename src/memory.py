@@ -138,7 +138,6 @@ async def rewrite_question(summary, recent, similar, message):
     try:
         reply = await chat(build_rewrite_messages(summary, recent, similar, message),
                            temperature=config.REWRITE_TEMPERATURE)
-    except Exception as error:
-        print(f"Rewrite failed, using the original message: {error}", flush=True)
+    except Exception:
         return rag_route(message)
     return parse_route(reply, message)
